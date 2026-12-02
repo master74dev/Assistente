@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Assistente</title>
+<style>
+:root{--bg:#0d1a1f;--ink:#e9f2ee;--acc:#f2b84b;--mut:#86a19c}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif;overflow:hidden}
+canvas{position:fixed;left:0;top:0;width:100%;height:100%}
+#panel{position:fixed;inset:0;overflow:auto;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(13,26,31,.96)}
+form{width:100%;max-width:440px;display:flex;flex-direction:column;gap:10px}
+h1{font-size:1.4rem;margin:0 0 4px;font-weight:600}
+label{color:var(--mut);font-size:.9rem}
+input,textarea{width:100%;padding:10px;border:1px solid #2c4249;border-radius:8px;background:#12242a;color:var(--ink);font:inherit}
+textarea{min-height:92px}
+.chk{display:flex;gap:8px;align-items:flex-start;color:var(--ink)}
+.chk input{width:auto;margin-top:5px}
+button{padding:12px;border:0;border-radius:8px;background:var(--acc);color:#1b1405;font:inherit;font-weight:600}
+button:focus-visible,input:focus-visible,textarea:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+#msg{color:var(--acc);min-height:1.4em}
+#bar{position:fixed;left:0;right:0;bottom:0;display:none;justify-content:space-between;align-items:center;padding:10px 14px;color:var(--mut);font-size:.9rem}
+#bar button{padding:6px 14px;background:#1d343b;color:var(--ink);font-weight:400}
+small{color:var(--mut)}
+</style>
+</head>
+<body>
+<canvas id="f"></canvas>
+<div id="bar"><span id="st"></span><button id="stop" type="button">Ferma</button></div>
+<div id="panel">
+<form id="form" autocomplete="off">
+<h1>Assistente vocale</h1>
+<label for="k">Chiave API Gemini</label>
+<input id="k" type="password" placeholder="Incollala qui a ogni avvio">
+<label for="m">Modello</label>
+<input id="m" value="gemini-3.1-flash-live-preview">
+<label for="p">Personalità</label>
+<textarea id="p">Sei un assistente vocale personale dal tono garbato, ironico e conciso, in stile maggiordomo britannico. Rispondi sempre in italiano, con frasi brevi adatte al parlato. Se non sai una cosa, dillo.</textarea>
+<label class="chk"><input id="hd" type="checkbox" checked><span>Silenzia il microfono mentre risponde (evita l’eco; disattivalo per poterlo interrompere)</span></label>
+<button type="submit">Avvia</button>
+<div id="msg" role="status"></div>
+<small>La chiave resta solo in questa pagina e si cancella quando la chiudi.</small>
+</form>
+</div>
+<script>
+var $=function(i){return document.getElementById(i)};
+var cv=$('f'),g=cv.getContext('2d');
+var state='idle',outLv=0,inLv=0,ws=null,ac=null,mic=null,proc=null,an=null,next=0,srcs=[],lock=null;
+
+function size(){var d=window.devicePixelRatio||1;cv.width=innerWidth*d;cv.height=innerHeight*d}
+addEventListener('resize',size);size();
+
+function say(t){$('msg').textContent=t;$('st').textContent=t}
+
+/* ---- faccia ---- */
+var blinkAt=1800,blinkT=-1000;
+function draw(now){
+  var w=cv.width,h=cv.height,u=Math.min(w,h);
+  g.clearRect(0,0,w,h);
+  if(now>blinkAt){blinkT=now;blinkAt=now+2400+Math.random()*3600}
+  var bd=now-blinkT,b=1;
+  if(bd>=0&&bd<170)b=1-Math.sin(bd/170*Math.PI)*0.93;
+  var lis=state==='listening',spk=state==='speaking',idle=state==='idle';
+  if(an&&spk){var a=new Uint8Array(an.fftSize);an.getByteTimeDomainData(a);var s=0;for(var i=0;i<a.length;i++){var v=(a[i]-128)/128;s+=v*v}outLv=Math.sqrt(s/a.length)}else outLv*=0.8;
+  var k=lis?1.08:1;
+  var ew=u*0.12*k,eh=Math.max(u*0.16*k*b,u*0.012),ex=u*0.2,ey=h*0.4;
+  g.fillStyle=idle?'#6f8b86':'#e9f2ee';
+  for(var q=-1;q<=1;q+=2){g.beginPath();g.ellipse(w/2+q*ex,ey,ew,eh,0,0,7);g.fill()}
+  var my=h*0.64,mw=u*0.13,mo=spk?Math.min(1,outLv*5):0;
+  if(mo>0.06){g.fillStyle='#f2b84b';g.beginPath();g.ellipse(w/2,my,mw*(1-0.3*mo),u*0.014+u*0.07*mo,0,0,7);g.fill()}
+  else{g.strokeStyle=idle?'#6f8b86':'#e9f2ee';g.lineWidth=u*0.014;g.lineCap='round';g.beginPath();g.moveTo(w/2-mw,my);g.quadraticCurveTo(w/2,my+u*(idle?0:0.035),w/2+mw,my);g.stroke()}
+  if(lis){g.fillStyle='rgba(242,184,75,0.85)';var bw=u*0.5*Math.min(1,inLv*8);g.fillRect(w/2-bw/2,h*0.8,bw,u*0.012)}
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+
+/* ---- audio ---- */
+function b64(i16){var u8=new Uint8Array(i16.buffer),s='';for(var i=0;i<u8.length;i+=32768)s+=String.fromCharCode.apply(null,u8.subarray(i,i+32768));return btoa(s)}
+
+function startMic(){
+  var src=ac.createMediaStreamSource(mic);
+  proc=ac.createScriptProcessor(2048,1,1);
+  proc.onaudioprocess=function(e){
+    var inp=e.inputBuffer.getChannelData(0),s=0;
+    for(var i=0;i<inp.length;i++)s+=inp[i]*inp[i];
+    inLv=Math.sqrt(s/inp.length);
+    if(!ws||ws.readyState!==1)return;
+    if($('hd').checked&&state==='speaking')return;
+    var r=ac.sampleRate/16000,n=Math.floor(inp.length/r),o=new Int16Array(n);
+    for(var j=0;j<n;j++){var a=Math.floor(j*r),z=Math.min(inp.length,Math.floor((j+1)*r)),t=0;for(var x=a;x<z;x++)t+=inp[x];var v=t/Math.max(1,z-a);v=Math.max(-1,Math.min(1,v));o[j]=v<0?v*32768:v*32767}
+    ws.send(JSON.stringify({realtimeInput:{audio:{data:b64(o),mimeType:'audio/pcm;rate=16000'}}}));
+  };
+  src.connect(proc);proc.connect(ac.destination);
+}
+
+function play(b){
+  var bin=atob(b),n=bin.length>>1,buf=ac.createBuffer(1,n,24000),ch=buf.getChannelData(0);
+  for(var i=0;i<n;i++){var v=bin.charCodeAt(2*i)|(bin.charCodeAt(2*i+1)<<8);if(v>32767)v-=65536;ch[i]=v/32768}
+  var s=ac.createBufferSource();s.buffer=buf;s.connect(an);
+  var at=Math.max(next,ac.currentTime+0.05);s.start(at);next=at+buf.duration;
+  srcs.push(s);state='speaking';
+  s.onended=function(){srcs=srcs.filter(function(x){return x!==s});if(!srcs.length&&state==='speaking')state='listening'};
+}
+function flush(){srcs.forEach(function(s){try{s.stop()}catch(e){}});srcs=[];next=0;if(state==='speaking')state='listening'}
+
+/* ---- connessione ---- */
+function handle(m){
+  if(m.setupComplete){state='listening';say('Ti ascolto');startMic();return}
+  var sc=m.serverContent;if(!sc)return;
+  if(sc.interrupted){flush();return}
+  if(sc.modelTurn&&sc.modelTurn.parts)sc.modelTurn.parts.forEach(function(p){if(p.inlineData&&p.inlineData.data)play(p.inlineData.data)});
+}
+
+async function start(){
+  var key=$('k').value.trim();
+  if(!key){$('msg').textContent='Inserisci la chiave API.';return}
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){$('msg').textContent='Il microfono richiede una pagina https (o localhost).';return}
+  try{
+    var AC=window.AudioContext||window.webkitAudioContext;
+    ac=new AC();await ac.resume();
+    mic=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true,channelCount:1}});
+  }catch(e){$('msg').textContent='Microfono non disponibile: '+e.name;return}
+  an=ac.createAnalyser();an.fftSize=512;an.connect(ac.destination);
+  try{if(document.documentElement.requestFullscreen)document.documentElement.requestFullscreen()}catch(e){}
+  try{if(navigator.wakeLock)navigator.wakeLock.request('screen').then(function(l){lock=l}).catch(function(){})}catch(e){}
+  $('panel').style.display='none';$('bar').style.display='flex';say('Connessione…');
+  ws=new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key='+encodeURIComponent(key));
+  ws.onopen=function(){ws.send(JSON.stringify({setup:{model:'models/'+$('m').value.trim(),generationConfig:{responseModalities:['AUDIO']},systemInstruction:{parts:[{text:$('p').value}]}}}))};
+  ws.onmessage=async function(ev){var d=ev.data;if(typeof d!=='string')d=await new Response(d).text();try{handle(JSON.parse(d))}catch(e){}};
+  ws.onclose=function(ev){var t=ev.reason?(' – '+ev.reason):'';halt('Disconnesso ('+ev.code+')'+t)};
+}
+
+function halt(t){
+  state='idle';flush();
+  if(ws){ws.onclose=null;try{ws.close()}catch(e){}ws=null}
+  if(proc){try{proc.disconnect()}catch(e){}proc=null}
+  if(mic){mic.getTracks().forEach(function(x){x.stop()});mic=null}
+  if(ac){try{ac.close()}catch(e){}ac=null}
+  if(lock){try{lock.release()}catch(e){}lock=null}
+  an=null;$('bar').style.display='none';$('panel').style.display='flex';$('msg').textContent=t||'';
+}
+
+$('form').addEventListener('submit',function(e){e.preventDefault();start()});
+$('stop').addEventListener('click',function(){halt('')});
+</script>
+</body>
+</html>
