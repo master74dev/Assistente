@@ -35,8 +35,12 @@ small{color:var(--mut)}
 <input id="k" type="password" placeholder="Incollala qui a ogni avvio">
 <label for="m">Modello</label>
 <input id="m" value="gemini-3.1-flash-live-preview">
+<label for="v">Voce</label>
+<input id="v" value="Puck" list="vl">
+<datalist id="vl"><option value="Charon"><option value="Orus"><option value="Iapetus"><option value="Algenib"><option value="Fenrir"><option value="Puck"><option value="Kore"><option value="Aoede"><option value="Leda"><option value="Zephyr"></datalist>
+<label class="chk"><input id="gs" type="checkbox" checked><span>Consenti la ricerca su Google per informazioni aggiornate (se dà errore, togli la spunta)</span></label>
 <label for="p">Personalità</label>
-<textarea id="p">Sei un assistente vocale personale dal tono garbato, ironico e conciso, in stile maggiordomo britannico. Rispondi sempre in italiano, con frasi brevi adatte al parlato. Se non sai una cosa, dillo.</textarea>
+<textarea id="p">Sei Gemini, un assistente vocale amichevole e naturale. Parla in italiano come in una normale conversazione tra persone, con tono rilassato, senza formalità eccessive e con frasi brevi adatte al parlato. Per notizie, meteo, orari, prezzi e tutto ciò che può essere cambiato di recente, usa la ricerca su Google invece di rispondere a memoria. Se non sai una cosa, dillo.</textarea>
 <label class="chk"><input id="hd" type="checkbox" checked><span>Silenzia il microfono mentre risponde (evita l’eco; disattivalo per poterlo interrompere)</span></label>
 <button type="submit">Avvia</button>
 <div id="msg" role="status"></div>
@@ -126,7 +130,11 @@ async function start(){
   try{if(navigator.wakeLock)navigator.wakeLock.request('screen').then(function(l){lock=l}).catch(function(){})}catch(e){}
   $('panel').style.display='none';$('bar').style.display='flex';say('Connessione…');
   ws=new WebSocket('wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContent?key='+encodeURIComponent(key));
-  ws.onopen=function(){ws.send(JSON.stringify({setup:{model:'models/'+$('m').value.trim(),generationConfig:{responseModalities:['AUDIO']},systemInstruction:{parts:[{text:$('p').value}]}}}))};
+  ws.onopen=function(){
+    var cfg={model:'models/'+$('m').value.trim(),generationConfig:{responseModalities:['AUDIO'],speechConfig:{voiceConfig:{prebuiltVoiceConfig:{voiceName:$('v').value.trim()||'Puck'}}}},systemInstruction:{parts:[{text:$('p').value}]}};
+    if($('gs').checked)cfg.tools=[{googleSearch:{}}];
+    ws.send(JSON.stringify({setup:cfg}));
+  };
   ws.onmessage=async function(ev){var d=ev.data;if(typeof d!=='string')d=await new Response(d).text();try{handle(JSON.parse(d))}catch(e){}};
   ws.onclose=function(ev){var t=ev.reason?(' – '+ev.reason):'';halt('Disconnesso ('+ev.code+')'+t)};
 }
