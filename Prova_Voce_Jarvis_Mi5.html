@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="it">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#06111b">
+<title>Prova voce Jarvis - Xiaomi Mi 5</title>
+<style>
+:root{color-scheme:dark}*{box-sizing:border-box}body{margin:0;min-height:100vh;background:#06111b;color:#eafaff;font:16px system-ui,Arial,sans-serif;display:flex;align-items:center;justify-content:center;padding:18px}.box{width:min(100%,520px);background:#0b1c29;border:1px solid #245064;border-radius:18px;padding:22px;box-shadow:0 12px 40px #0008}h1{font-size:23px;margin:0 0 8px;color:#67e7ff}p{color:#b4cbd5;line-height:1.45;font-size:14px}label{display:block;margin:16px 0 7px;font-size:14px}textarea{width:100%;min-height:100px;padding:12px;border-radius:10px;border:1px solid #31566a;background:#06131e;color:#fff;font:inherit;resize:vertical}button{width:100%;margin-top:12px;padding:13px;border:0;border-radius:10px;background:#48d8f6;color:#00121b;font-size:16px;font-weight:700}button:disabled{opacity:.55}#status{margin-top:14px;padding:12px;border-radius:10px;background:#06131e;color:#9beaff;font-size:13px;line-height:1.45;overflow-wrap:anywhere}audio{width:100%;margin-top:14px}small{color:#8daab7;display:block;margin-top:12px;line-height:1.4}
+</style>
+</head>
+<body>
+<main class="box">
+<h1>Test voce neurale di Jarvis</h1>
+<p>Questa è una prova separata: non modifica Jarvis e non usa la chiave Groq. Prova una voce italiana neurale Piper direttamente nel browser.</p>
+<label for="sample">Testo da pronunciare</label>
+<textarea id="sample">Ciao, sono Jarvis. Questa è una prova della mia nuova voce italiana. Vorrei parlare con te in modo naturale, chiaro e tranquillo.</textarea>
+<button id="test">Scarica la voce italiana e ascolta</button>
+<div id="status">Premi il pulsante. Al primo utilizzo scaricherà il modello vocale, circa 64 MB. Il download può richiedere qualche minuto.</div>
+<audio id="player" controls hidden></audio>
+<small>Modello: it_IT-paola-medium. Elaborazione sul telefono tramite WebAssembly. Il modello viene memorizzato nella cache del browser quando il dispositivo lo supporta. Non inserire qui password o chiavi API.</small>
+</main>
+<script>
+'use strict';
+const button=document.getElementById('test');
+const statusBox=document.getElementById('status');
+const player=document.getElementById('player');
+let ttsModule=null,working=false,lastUrl=null;
+function report(s){statusBox.textContent=s;}
+button.addEventListener('click',async()=>{
+ if(working)return;
+ const text=document.getElementById('sample').value.trim();
+ if(!text){report('Scrivi prima una frase da provare.');return;}
+ working=true;button.disabled=true;player.hidden=true;
+ try{
+  if(!window.WebAssembly)throw new Error('Questo browser non supporta WebAssembly.');
+  report('Preparo il motore vocale…');
+  if(!ttsModule){ttsModule=await import('https://esm.sh/@diffusionstudio/vits-web');}
+  report('Genero la voce italiana. Al primo utilizzo può essere necessario scaricare circa 64 MB…');
+  const wav=await ttsModule.predict({text,voiceId:'it_IT-paola-medium'},p=>{
+   if(p&&p.total){report('Scaricamento modello vocale: '+Math.round(p.loaded*100/p.total)+'%');}
+  });
+  if(!wav)throw new Error('Il motore non ha restituito l’audio.');
+  if(lastUrl)URL.revokeObjectURL(lastUrl);
+  lastUrl=URL.createObjectURL(wav);player.src=lastUrl;player.hidden=false;
+  await player.play();report('Voce generata. Ascolta il risultato e valuta se il telefono riesce a riprodurlo senza rallentamenti.');
+ }catch(e){report('Test non riuscito: '+(e&&e.message?e.message:String(e))+' — Se il browser è vecchio, potrebbe non supportare una funzione richiesta dal motore.');}
+ finally{working=false;button.disabled=false;}
+});
+</script>
+</body>
+</html>
