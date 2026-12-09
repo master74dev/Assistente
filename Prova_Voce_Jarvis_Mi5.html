@@ -16,9 +16,9 @@
 <label for="sample">Testo da pronunciare</label>
 <textarea id="sample">Ciao, sono Jarvis. Questa è una prova della mia nuova voce italiana. Vorrei parlare con te in modo naturale, chiaro e tranquillo.</textarea>
 <button id="test">Scarica la voce italiana e ascolta</button>
-<div id="status">Premi il pulsante. Al primo utilizzo scaricherà il modello vocale, circa 64 MB. Il download può richiedere qualche minuto.</div>
+<div id="status">Premi il pulsante. Al primo utilizzo scaricherà il modello vocale, un modello vocale leggero. Il download può richiedere qualche minuto.</div>
 <audio id="player" controls hidden></audio>
-<small>Modello: it_IT-paola-medium. Elaborazione sul telefono tramite WebAssembly. Il modello viene memorizzato nella cache del browser quando il dispositivo lo supporta. Non inserire qui password o chiavi API.</small>
+<small>Modello di prova: it_IT-riccardo-x_low (Piper). È una voce molto leggera, ma meno naturale di un modello medium. Questa prova serve prima a verificare la compatibilità del telefono. Non inserire qui password o chiavi API.</small>
 </main>
 <script>
 'use strict';
@@ -36,15 +36,15 @@ button.addEventListener('click',async()=>{
   if(!window.WebAssembly)throw new Error('Questo browser non supporta WebAssembly.');
   report('Preparo il motore vocale…');
   if(!ttsModule){ttsModule=await import('https://esm.sh/@diffusionstudio/vits-web');}
-  report('Genero la voce italiana. Al primo utilizzo può essere necessario scaricare circa 64 MB…');
-  const wav=await ttsModule.predict({text,voiceId:'it_IT-paola-medium'},p=>{
+  report('Genero la voce italiana. Al primo utilizzo può essere necessario scaricare un modello vocale leggero…');
+  const wav=await ttsModule.predict({text,voiceId:'it_IT-riccardo-x_low'},p=>{
    if(p&&p.total){report('Scaricamento modello vocale: '+Math.round(p.loaded*100/p.total)+'%');}
   });
   if(!wav)throw new Error('Il motore non ha restituito l’audio.');
   if(lastUrl)URL.revokeObjectURL(lastUrl);
   lastUrl=URL.createObjectURL(wav);player.src=lastUrl;player.hidden=false;
   await player.play();report('Voce generata. Ascolta il risultato e valuta se il telefono riesce a riprodurlo senza rallentamenti.');
- }catch(e){report('Test non riuscito: '+(e&&e.message?e.message:String(e))+' — Se il browser è vecchio, potrebbe non supportare una funzione richiesta dal motore.');}
+ }catch(e){report('Test non riuscito: '+(e&&e.message?e.message:String(e))+' — Il problema può dipendere dal modello o dal browser; annota il messaggio completo.');}
  finally{working=false;button.disabled=false;}
 });
 </script>
